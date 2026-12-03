@@ -837,7 +837,7 @@ const YA = {
   leaderboard(score){ if(AD.leaderboard) AD.leaderboard(score); }, // рейтинг друзей (ВКонтакте)
   fullscreen(){ AD.fullscreen(); },          // реклама в паузе между забегами
   rewarded(cb){ AD.rewarded(cb); },          // ролик за награду: награда только если досмотрел
-  canBuy(){ return !!(AD.buy && AD.ready && AD.ready()); },
+  canBuy(){ if(YA.platform==='vk' && !window.VK_PAY_SERVER) return false; return !!(AD.buy && AD.ready && AD.ready()); },
   buy(item, cb){ if(AD.buy) AD.buy(item, cb); },
   snapshot: snapshotSave,
   loadCloud(){ AD.load(); },
@@ -847,7 +847,8 @@ document.addEventListener('visibilitychange', ()=>YA.pauseAll(document.hidden));
 setInterval(()=>YA.saveCloud(), 15000);
 YA.init();
 let AC = null;
-function snd(f1, f2, dur, type='square', vol=0.08){
+let MUTED=false; try{ MUTED = localStorage.getItem('sosulki_mute')==='1'; }catch(e){}
+function snd(f1, f2, dur, type='square', vol=0.08){ if(MUTED) return;
   try{
     if(!AC) AC = new (window.AudioContext||window.webkitAudioContext)();
     if(AC.state==='suspended' && !adPlaying){ const r=AC.resume(); if(r&&r.catch) r.catch(()=>{}); }
@@ -2225,14 +2226,14 @@ function update(){
   if(state==='travel'){ travelStep(); return; }
 
   if(state==='card'){ cardT++; if(jumpPressed && cardT>4) hideCard(); jumpPressed=false; return; }
-  if(state==='title'){ jumpPressed=false; return; }
+  if(state==='title'||state==='paused'){ jumpPressed=false; return; }
   if(state==='over'){ overT++; if(jumpPressed && overT>30){ jumpPressed=false; retry(); } jumpPressed=false; return; }
   if(bannerT>0) bannerT--;
   if(state==='dead'){
     if(deathCause==='hole'){ pl.y += 2; } else { pl.y += pl.vy; pl.vy += 0.25; }
     if(--deadT<=0 && lives>1){ lives--; respawn(); jumpPressed=false; return; }
     if(deadT<=0 && MODE==='week') weekOver();
-    if(deadT<=0){ lives=0; state='over'; overT=0; YA.gameplay(false); overCount++; if(overCount>=2 && overCount%3===2) setTimeout(()=>YA.fullscreen(), 400); YA.saveCloud(); adUsed={cont:false,dbl:false}; const m=Math.floor(pl.x/10); if(m>best){ best=m; try{localStorage.setItem('sosulki_run_best',m);}catch(e){} if(YA.platform==='vk' && MODE!=='zen' && m>=100) setTimeout(()=>YA.leaderboard(m), 1200); } }
+    if(deadT<=0){ lives=0; state='over'; overT=0; YA.gameplay(false); overCount++; YA.saveCloud(); adUsed={cont:false,dbl:false}; const m=Math.floor(pl.x/10); if(m>best){ best=m; try{localStorage.setItem('sosulki_run_best',m);}catch(e){} if(YA.platform==='vk' && MODE!=='zen' && m>=100) setTimeout(()=>YA.leaderboard(m), 1200); } }
     jumpPressed=false; return;
   }
 
@@ -3380,7 +3381,8 @@ function travelKind(a,b){ const V=[1,8,5,20]; if(RUN.r===1 && V.includes(a) && V
 function startTravel(br){
   const a=cityOfL(br.L-1), b=nextCityAt(br.L), kind=travelKind(a,b);
   const nm = kind==='boat' ? 'Теплоход по Волге' : kind==='plane' ? 'Самолёт' : ([0,7,1].includes(a) && [0,7,1].includes(b)) ? '«Сапсан»' : '«Ласточка»';
-  TR={t:0, a, b, kind, nm, br}; state='travel'; bannerT=0; try{ setUI('banner',''); }catch(e){} jumpPressed=false; bear=null;
+  TR={t:0, a, b, kind, nm, br}; state='travel';
+  { const now=Date.now(); window.__travN=(window.__travN||0)+1; if(window.__travN>=2 && now-(window.__lastAd||0)>180000){ window.__lastAd=now; setTimeout(()=>YA.fullscreen(), 300); } } // реклама — на «загрузке» следующего города, не чаще раза в 3 минуты bannerT=0; try{ setUI('banner',''); }catch(e){} jumpPressed=false; bear=null;
   snd(kind==='train'?520:kind==='boat'?180:300, kind==='train'?660:kind==='boat'?140:500, 0.4, 'triangle', 0.08);
 }
 function travelStep(){
@@ -3936,6 +3938,141 @@ function loop(t){
 }
 requestAnimationFrame(loop);
 window.__gameReady=true;
+</script>
+<script>window.GAME_PLATFORM='vk';</script><script>
+// ===== Интерфейс v2: пиксельный стиль, постепенное открытие функций, пауза с выходом в меню =====
+(function(){
+  // --- прогресс игрока: что уже можно показывать в меню ---
+  function prog(){ let p=maxLevel||1; try{ for(const k in RS.prog) p=Math.max(p, RS.prog[k]||1); }catch(e){} return p; }
+  function routesDone(){ try{ return Object.keys(RS.done||{}).length; }catch(e){ return 0; } }
+  window.uiTier=function(){ const p=prog(); return routesDone()>0 ? 3 : p>=9 ? 2 : p>=5 ? 1 : 0; };
+
+  // --- пиксельные иконки (12×12) вместо эмодзи ---
+  const PAL={k:'#000',n:'#1d2b53',b:'#ab5236',o:'#ffa300',p:'#ffccaa',y:'#ffec27',r:'#ff004d',g:'#00e436',G:'#008751',w:'#fff1e8',l:'#c2c3c7',d:'#5f574f',u:'#29adff'};
+  const ICONS={
+    bulka:['............','............','...oooooo...','..oppoppoo..','.oobpobpobo.','.obbbbbbbbo.','.obbbbbbbbo.','..bbbbbbbb..','............','............','............','............'],
+    map:  ['............','.wwwlwwwlww.','.wgwlwuuluw.','.wggluuuluw.','.wwglwwulgw.','.wrwlwgglgw.','.wrrlggglgw.','.wwwlwwwlww.','............','............','............','............'],
+    pass: ['..........','.rrrrrrrr.','.rrrrrrrr.','.rryyyyrr.','.rryrryrr.','.rryyyyrr.','.rrrrrrrr.','.rryyyyrr.','.rrrrrrrr.','..........'],
+    gift: ['............','...r....r...','....r..r....','.yyyyrryyyy.','.yyyyrryyyy.','.rrrrrrrrrr.','..yyyrryyy..','..yyyrryyy..','..yyyrryyy..','..yyyrryyy..','............','............'],
+    task: ['............','..wwwwwwww..','..wnnwwwww..','..wwwwwwww..','..wgwnnnnw..','..wwwwwwww..','..wgwnnnnw..','..wwwwwwww..','..wrwnnnnw..','..wwwwwwww..','............','............'],
+    hero: ['............','....bbbb....','...bppppb...','...ppkpkp...','....pppp....','...GGGGGG...','..pGGGGGGp..','....GGGG....','....n..n....','....n..n....','...kk..kk...','............'],
+    star: ['............','.....yy.....','.....yy.....','..yyyyyyyy..','...yyyyyy...','....yyyy....','...yy..yy...','..yy....yy..','............','............','............','............'],
+    leaf: ['............','......gg....','....gggG....','...ggGgg....','..ggGggg....','..gGggg.....','..Gggg......','.G..........','............','............','............','............'],
+    roof: ['............','.....rr.....','....rrrr....','...rrrrrr...','..rrrrrrrr..','...wwwwww...','...wnwwnw...','...wwwwww...','...wnwwnw...','...wwwwww...','............','............'],
+    sun:  ['............','.....y......','..y..y..y...','...yyyyy....','..yyyyyyy...','yyyyyyyyy.y.','..yyyyyyy...','...yyyyy....','..y..y..y...','.....y......','............','............'],
+    snow: ['............','.....w......','...w.w.w....','....www.....','.wwwwwwwww..','....www.....','...w.w.w....','.....w......','............','............','............','............'],
+  };
+  function iconURL(name, s=3){ const a=ICONS[name]; const c=document.createElement('canvas'); c.width=a[0].length*s; c.height=a.length*s; const x=c.getContext('2d');
+    a.forEach((row,j)=>[...row].forEach((ch,i)=>{ if(PAL[ch]){ x.fillStyle=PAL[ch]; x.fillRect(i*s,j*s,s,s); } })); return c.toDataURL(); }
+  window.uiIcon=iconURL;
+
+  // --- логотип: надпись пиксельными буквами + булка ---
+  function logo(){ const t='БЕГУ ЗА БУЛКОЙ', c=document.createElement('canvas'), x=c.getContext('2d'); x.font='900 15px system-ui,-apple-system,sans-serif';
+    const w=Math.ceil(x.measureText(t).width)+6; c.width=w+18; c.height=24; x.font='900 15px system-ui,-apple-system,sans-serif'; x.textBaseline='middle';
+    const m=document.createElement('canvas'); m.width=c.width; m.height=c.height; const mx=m.getContext('2d'); mx.font=x.font; mx.textBaseline='middle'; mx.fillStyle='#000'; mx.fillText(t,3,13);
+    const id=mx.getImageData(0,0,m.width,m.height), D=id.data; for(let i=3;i<D.length;i+=4) D[i]=D[i]>110?255:0; mx.putImageData(id,0,0);
+    const sh=(col,dx,dy)=>{ const t2=document.createElement('canvas'); t2.width=m.width; t2.height=m.height; const tx=t2.getContext('2d'); tx.drawImage(m,0,0); tx.globalCompositeOperation='source-in'; tx.fillStyle=col; tx.fillRect(0,0,m.width,m.height); x.drawImage(t2,dx,dy); };
+    for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1],[1,1],[2,2],[1,2],[2,1]]) sh('#1d2b53',dx,dy); sh('#ff004d',0,1); sh('#ffec27',0,0);
+    const b=new Image(); b.src=iconURL('bulka',1); b.onload=()=>{ x.drawImage(b,w+2,5); img.src=c.toDataURL(); }; const img=document.createElement('img'); img.id='logo'; img.src=c.toDataURL();
+    img.style.cssText='width:min(480px,72vw);max-height:16vh;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:block;margin:0 auto'; return img; }
+
+  // --- стили ---
+  const css=document.createElement('style'); css.textContent=`
+  #start{background:radial-gradient(ellipse at 50% 45%,rgba(29,43,83,.55) 0%,rgba(29,43,83,.82) 70%)!important;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif!important;gap:12px!important;justify-content:center!important}
+  #start>div:not(#menuRow):not(#diffs){font:600 14px system-ui,sans-serif!important;color:#fff1e8!important;text-shadow:0 2px 0 #1d2b53}
+  .px, #start button, #daily button, #shop button, #over button, #cardB, #pauseM button{border-radius:0!important;border:0!important;font-family:system-ui,-apple-system,sans-serif!important;font-weight:900!important;letter-spacing:.02em;
+     clip-path:polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px);
+     box-shadow:inset 0 -4px 0 rgba(0,0,0,.22), inset 0 2px 0 rgba(255,255,255,.35)!important;cursor:pointer}
+  #start #go{background:#ffec27!important;color:#1d2b53!important;font-size:24px!important;padding:16px 56px 18px!important;text-transform:uppercase}
+  #menuRow{display:grid!important;grid-template-columns:repeat(auto-fit,108px);justify-content:center;gap:6px!important;width:min(700px,96vw)}
+  #menuRow button{background:#fff1e8!important;color:#1d2b53!important;font-size:11px!important;padding:32px 5px 6px!important;line-height:1.15;position:relative;min-height:60px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
+  #menuRow button::before{content:'';position:absolute;left:50%;top:5px;width:24px;height:24px;margin-left:-12px;background-size:contain;background-repeat:no-repeat;image-rendering:pixelated}
+  #diffs button{border-radius:0!important}
+  #daily,#shop{background:#1d2b53!important}
+  #daily .q,#shop .ch{border-radius:0!important;background:#2a3a6b!important;border:2px solid #3d4f86!important}
+  #shop .ch.sel{border-color:#ffec27!important}
+  #card{background:rgba(29,43,83,.94)!important}
+  #cardI:empty{display:none}
+  #cardB{background:#ffec27!important;color:#1d2b53!important;font-size:18px!important;padding:12px 34px 14px!important}
+  #over{border-radius:0!important;background:#1d2b53!important;border:3px solid #fff1e8;box-shadow:0 6px 0 rgba(0,0,0,.35)}
+  #pauseB{position:absolute;pointer-events:auto;z-index:8;right:2%;top:3%;width:38px;height:38px;background:#fff1e8;border:0;padding:0;display:none}
+  #pauseB i{position:absolute;top:11px;width:5px;height:16px;background:#1d2b53}#pauseB i:first-child{left:12px}#pauseB i:last-child{right:12px}
+  #hudR{right:calc(2.5% + 46px)!important}
+  #pauseM{position:fixed;inset:0;z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(29,43,83,.82);font-family:system-ui,sans-serif;color:#fff1e8}
+  #pauseM h2{margin:0 0 6px;font:900 28px system-ui;color:#ffec27;text-shadow:0 3px 0 #ff004d}
+  #pauseM button{min-width:220px;font-size:20px;padding:13px 24px 15px}
+  #pauseM #pmGo{background:#ffec27;color:#1d2b53}#pauseM #pmMenu{background:#fff1e8;color:#1d2b53}
+  `; document.head.appendChild(css);
+  const icss=document.createElement('style'); const map={calBtn:'gift',dailyBtn:'task',shopBtn:'hero',passBtn:'pass',seasBtn:'snow',roofBtn:'roof',summerBtn:'sun',weekBtn:'star',zenBtn:'leaf'};
+  icss.textContent=Object.entries(map).map(([id,n])=>'#'+id+'::before{background-image:url('+iconURL(n,3)+')}').join('\n'); document.head.appendChild(icss);
+
+  // --- убираем эмодзи из меню и окон ---
+  const EMO=/(\p{Extended_Pictographic}|[←-⇿☀-➿⬀-⯿]|️|‍)\s?/gu;
+  function strip(root){ if(!root) return; const w=document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while((n=w.nextNode())){ const v=n.nodeValue; if(EMO.test(v)){ EMO.lastIndex=0; n.nodeValue=v.replace(EMO,'').replace(/^\s+/,''); } EMO.lastIndex=0; } }
+  const roots=['start','daily','shop','over','card','pauseM'].map(id=>document.getElementById(id)).filter(Boolean);
+  let busy=false; const mo=new MutationObserver(()=>{ if(busy) return; busy=true; roots.forEach(strip); busy=false; });
+  roots.forEach(r=>{ strip(r); mo.observe(r,{subtree:true,childList:true,characterData:true}); });
+  const cI=document.getElementById('cardI'); new MutationObserver(()=>{ if(!cI.querySelector('img') && EMO.test(cI.textContent)){ EMO.lastIndex=0; cI.textContent=''; } EMO.lastIndex=0; }).observe(cI,{childList:true,characterData:true,subtree:true});
+
+  // --- меню: логотип, одна главная кнопка, остальное открывается по мере прохождения ---
+  const st=document.getElementById('start'); const h1=st.querySelector('h1'); if(h1) h1.replaceWith(logo());
+  const sub=st.querySelector('h1+div, #logo+div'); if(sub) sub.innerHTML='Беги по зимней России, собирай булки<br>и не попадай под сосульки';
+  st.querySelectorAll('div').forEach(d=>{ if(/Горизонтально/.test(d.textContent)) d.remove(); });
+  try{ wkBtn.id='weekBtn'; znBtn.id='zenBtn'; }catch(e){}
+  const goB0=document.getElementById('go'); const goB=goB0.cloneNode(true); goB0.replaceWith(goB);
+  goB.addEventListener('click', e=>{ e.stopPropagation(); snd(440,440,0.01); if(uiTier()>=1) showMap(); else { const R=ROUTES[0]; startRun(0, R.c, RS.prog.r0||1); } });
+  function applyTier(){ const t=uiTier();
+    goB.textContent = t>=1 ? 'Играть' : (prog()>1 ? 'Продолжить' : 'Играть');
+    const vis={calBtn:t>=1, passBtn:t>=1, dailyBtn:t>=2, shopBtn:t>=2, seasBtn:t>=2, roofBtn:t>=2, weekBtn:t>=3, zenBtn:t>=3, summerBtn:t>=3};
+    for(const id in vis){ const b=document.getElementById(id); if(b) b.style.display = vis[id] ? (id==='seasBtn' ? (seasonUnlocked()?'block':'none') : id==='summerBtn' ? (bonusOpen()?'block':'none') : 'block') : 'none'; }
+    const dz=document.getElementById('diffs'), dh=document.getElementById('diffHint'); if(dz) dz.style.display = t>=1 ? 'flex':'none'; if(dh) dh.style.display = t>=1 ? 'block':'none';
+    const row=document.getElementById('menuRow'); if(row) row.style.display = [...row.children].some(b=>b.style.display!=='none') ? 'grid' : 'none'; }
+  window.applyTier=applyTier; setTimeout(applyTier,50); setInterval(()=>{ if(st.style.display!=='none') applyTier(); }, 700);
+  // подарки дня не выскакивают сами, пока игрок не прошёл первый город
+  const _cal=window.showCalendar; if(typeof showCalendar==='function'){ const orig=showCalendar; window.showCalendar=function(){ if(uiTier()<1 && !window.__calManual) return; return orig.apply(this,arguments); }; try{ calBtn.addEventListener('click',()=>{},true); }catch(e){} }
+
+  // --- пауза и выход в меню ---
+  const pb=document.createElement('button'); pb.id='pauseB'; pb.className='px'; pb.setAttribute('aria-label','Пауза'); pb.innerHTML='<i></i><i></i>'; document.getElementById('ui').appendChild(pb);
+  const pm=document.createElement('div'); pm.id='pauseM'; pm.innerHTML='<h2>Пауза</h2><button id="pmGo">Продолжить</button><button id="pmMenu">В главное меню</button><div style="font:600 13px system-ui;color:#c2c3c7;margin-top:4px">Прогресс сохраняется на каждом уровне</div>'; document.body.appendChild(pm);
+  let prev=null;
+  function pause(){ if(state!=='play' && state!=='travel') return; prev=state; state='paused'; key.b=false; try{ ZP.clear(); applyZ(); }catch(e){} pm.style.display='flex'; YA.gameplay(false); }
+  function resume(){ if(state!=='paused') return; pm.style.display='none'; state=prev||'play'; prev=null; jumpPressed=false; YA.gameplay(true); }
+  window.gamePause=pause;
+  pb.addEventListener('pointerdown', e=>{ e.stopPropagation(); e.preventDefault(); pause(); });
+  pm.addEventListener('pointerdown', e=>e.stopPropagation());
+  document.getElementById('pmGo').addEventListener('click', e=>{ e.stopPropagation(); resume(); });
+  document.getElementById('pmMenu').addEventListener('click', e=>{ e.stopPropagation(); pm.style.display='none'; prev=null; bear=null; try{ TR=null; }catch(_){} toMenu(); applyTier(); });
+  addEventListener('keydown', e=>{ if(e.key==='Escape'||e.key==='p'||e.key==='P'||e.key==='з'||e.key==='З'){ if(state==='paused' && pm.style.display==='flex') resume(); else pause(); } });
+  document.addEventListener('visibilitychange', ()=>{ if(document.hidden) pause(); });
+  setInterval(()=>{ const on=(state==='play'||state==='travel') && st.style.display==='none'; pb.style.display = on ? 'block':'none'; }, 150);
+})();
+</script>
+<script>window.GAME_PLATFORM='vk';</script><script>
+// ===== Звук вкл/выкл и удаление прогресса (правила ВК 2.2.5 и 1.1.10) =====
+(function(){
+  function sndLabel(){ return MUTED ? 'Звук: выкл' : 'Звук: вкл'; }
+  function toggle(){ MUTED=!MUTED; try{ localStorage.setItem('sosulki_mute', MUTED?'1':'0'); }catch(e){} try{ if(AC){ MUTED ? AC.suspend() : AC.resume(); } }catch(e){} document.querySelectorAll('.sndT').forEach(b=>b.textContent=sndLabel()); }
+  const pm=document.getElementById('pauseM'), menuB=document.getElementById('pmMenu');
+  const ps=document.createElement('button'); ps.className='sndT'; ps.textContent=sndLabel(); ps.style.cssText='background:#2a3a6b!important;color:#fff1e8!important'; menuB.before(ps);
+  ps.addEventListener('click', e=>{ e.stopPropagation(); toggle(); });
+  const st=document.getElementById('start');
+  const bar=document.createElement('div'); bar.id='setBar'; bar.style.cssText='display:flex;gap:8px;justify-content:center;margin-top:2px';
+  const ms=document.createElement('button'); ms.className='sndT'; ms.textContent=sndLabel(); ms.style.cssText='font-size:12px!important;padding:6px 12px 8px!important;background:#2a3a6b!important;color:#fff1e8!important';
+  ms.addEventListener('click', e=>{ e.stopPropagation(); toggle(); });
+  const rs=document.createElement('button'); rs.textContent='Удалить прогресс'; rs.style.cssText='font-size:12px!important;padding:6px 12px 8px!important;background:#2a3a6b!important;color:#c2c3c7!important';
+  rs.addEventListener('click', e=>{ e.stopPropagation(); ask(); });
+  bar.append(ms, rs); st.appendChild(bar);
+  setInterval(()=>{ rs.style.display = (window.uiTier && uiTier()>=1) || maxLevel>1 ? 'block':'none'; }, 700);
+  function ask(){ const d=document.createElement('div'); d.style.cssText='position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(29,43,83,.95);color:#fff1e8;font:600 16px system-ui;text-align:center;padding:20px';
+    d.innerHTML='<div style="font:900 22px system-ui;color:#ffec27">Удалить весь прогресс?</div><div style="max-width:420px">Пропадут булки, открытые города и маршруты, паспорт и персонажи — на этом устройстве и в облаке ВКонтакте. Отменить будет нельзя.</div><div style="display:flex;gap:10px"><button id="rsNo" class="px" style="background:#fff1e8;color:#1d2b53;font:900 16px system-ui;padding:12px 22px">Отмена</button><button id="rsYes" class="px" style="background:#ff004d;color:#fff1e8;font:900 16px system-ui;padding:12px 22px">Удалить</button></div>';
+    d.addEventListener('pointerdown', e=>e.stopPropagation()); document.body.appendChild(d);
+    d.querySelector('#rsNo').onclick=e=>{ e.stopPropagation(); d.remove(); };
+    d.querySelector('#rsYes').onclick=e=>{ e.stopPropagation();
+      const keys=[]; try{ for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(k && k.indexOf('sosulki_')===0 && k!=='sosulki_mute') keys.push(k); } keys.forEach(k=>localStorage.removeItem(k)); }catch(_){}
+      try{ if(YA.platform==='vk' && AD.br){ const ps=[AD.br.send('VKWebAppStorageSet',{key:'save_n',value:'0'}).catch(()=>{})].concat([0,1,2,3,4,5,6,7].map(i=>AD.br.send('VKWebAppStorageSet',{key:'save_'+i,value:''}).catch(()=>{}))); Promise.all(ps).finally(()=>location.reload()); return; } }catch(_){}
+      location.reload(); };
+  }
+})();
 </script>
 </body>
 </html>
